@@ -48,6 +48,29 @@ class TestSerializerSanitize(unittest.TestCase):
         self.assertEqual(parsed["user"]["name"], "ada")
         self.assertEqual(parsed["tag"], ("x", "y"))
 
+    def test_canonical_roundtrip_matrix(self):
+        reserved = ":/?#[]@!$&'()*+,="
+        cases = [
+            ({"text": "東京 🚲"}, {"text": "東京 🚲"}),
+            ({"none": None, "empty": ""}, {"none": "", "empty": ""}),
+            ({"flags": [True, False, -7, 2.5]}, {"flags": ("true", "false", "-7", "2.5")}),
+            ({"q": "a + b & c=d", "symbols": reserved}, {"q": "a + b & c=d", "symbols": reserved}),
+            ({"user": {"name": "Zoë", "id": 42}, "tag": ["z", "a"]},
+             {"user": {"id": "42", "name": "Zoë"}, "tag": ("z", "a")}),
+        ]
+        for params, expected in cases:
+            with self.subTest(params=params):
+                canonical = ser(params)
+                self.assertEqual(ser(params), canonical)
+                self.assertEqual(ser(dict(reversed(list(params.items())))), canonical)
+                parsed = parse_query(canonical, policy="rest-api")
+                self.assertEqual(parsed, expected)
+                self.assertEqual(ser(parsed), canonical)
+
+    def test_rest_api_rejects_semicolons_in_values(self):
+        with self.assertRaises(QuerySerializationError):
+            ser({"q": "a;b"})
+
     def test_dangerous_key_raises(self):
         with self.assertRaises(QuerySerializationError):
             ser({"$ne": "1"})
